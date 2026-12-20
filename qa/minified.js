@@ -4,6 +4,7 @@
    фильтр) и окно события. Ждёт «0 ошибок консоли». WebKit ставится так: cd ~/.bk-tools && npx playwright install webkit */
 const fs = require('fs'), os = require('os'), path = require('path');
 const pw = require('playwright');
+const { skipFirstCup } = require('./lib');
 const engine = process.argv[2] || 'chromium', which = process.argv[3] || 'min';
 const external = process.argv[4] ? path.resolve(process.argv[4]) : null;
 const src = external || path.join(__dirname, '..', 'dist', which === 'min' ? 'khlebnaya-karta.min.html' : 'khlebnaya-karta.html');
@@ -19,9 +20,10 @@ if (!external) fs.writeFileSync(page, '<!doctype html><html lang="ru"><head><met
     p.on('pageerror', (e) => errs.push(`[${vp.width}] PAGEERR ${e.message}`));
     p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|fonts\.g/.test(m.text())) errs.push(`[${vp.width}] CONSOLE ${m.text()}`); });
     await p.route(/fonts\.(googleapis|gstatic)/, (r) => r.abort());
-    await p.addInitScript(() => { try { localStorage.setItem('bk-ufa-tutorial', '0'); } catch (e) {} let x = 7; Math.random = () => { x = (x + 0x6D2B79F5) >>> 0; let t = x; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; });
+    await p.addInitScript(() => { try { localStorage.setItem('bk-ufa-tutorial', '0'); localStorage.setItem('bk-ufa-first-cup', 'seen'); } catch (e) {} let x = 7; Math.random = () => { x = (x + 0x6D2B79F5) >>> 0; let t = x; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; });
     const t0 = Date.now();
     await p.goto('file://' + page);
+    await skipFirstCup(p); // штатный пропуск заставки «Первая чашка», если она есть в сборке
     await p.waitForSelector('#startForm button[type=submit]', { timeout: 20000 });
     notes.push(`[${vp.width}] стартовый экран за ${Date.now() - t0} мс`);
     // Дымовой прогон базовой сети; сценарии с готовой сетью проверяются в qa/scen-ui.js.

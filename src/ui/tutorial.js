@@ -21,6 +21,13 @@ var BK = globalThis.BK || (globalThis.BK = {});
       const list = S.prodOffers.map((o) => ({ o, c: A.prodCost2y(S, o), toCenter: E().dist(o, BK.CENTER_POINT) * E().kmPerUnit() })).sort((a, b) => a.c.total - b.c.total);
       return list.length ? { best: list[0], worst: list[list.length - 1], center: list.slice().sort((a, b) => a.toCenter - b.toCenter)[0], list } : null;
     },
+    // постоянные расходы цеха в месяц (аренда, пекари, коммуналка): они общие для всех точек,
+    // поэтому первую точку оцениваем за вычетом этой суммы, а не только по «Прогнозу прибыли»
+    prodMonthCost(S) {
+      const cfg = C(), pl = S.macro.priceLevel; let c = 0;
+      for (const p of S.productions) c += E().prodRentMonth(p) + p.staff * S.pay.baker * (1 + cfg.PAYROLL_TAX) + (cfg.PROD_UTIL_BASE + cfg.PROD_UTIL_PER_M2 * p.area) * pl;
+      return c;
+    },
     // сколько держать на счёте после открытия точки: зарплаты и аренда 1-го числа, пока выручка растёт
     cushion(S) { return 2.5e6 * S.macro.priceLevel; },
     // точки: прогноз прибыли и сколько останется на счёте
@@ -30,13 +37,19 @@ var BK = globalThis.BK || (globalThis.BK = {});
     },
     // свободный кредитный лимит (кнопки «Взять 5 млн»)
     loanRoom(S) { return Math.max(0, E().loanLimit(S) - S.loan); },
-    // первая точка: лучший прогноз прибыли среди тех, после которых (с кредитом) на счёте остаётся ≥ 2,5 млн
+    // первая точка: прогноз минус постоянные расходы цеха; доступна с кредитом, оставляет запас на раскрутку
+    // и (или) сама покрывает цех; иначе — самая прибыльная из доступных с запасом, в крайнем случае — с максимумом денег
     storePick(S) {
-      const room = A.loanRoom(S), cands = A.storeCands(S);
-      const safe = cands.filter((x) => x.est.profit > 0 && x.left + room >= A.cushion(S)).sort((a, b) => b.est.profit - a.est.profit);
-      if (safe.length) { const x = safe[0]; return Object.assign({ safe: true, loan: x.left < A.cushion(S) ? A.loanFor(S, A.cushion(S) - x.left) : 0 }, x); }
+      const room = A.loanRoom(S), cushion = A.cushion(S), pl = S.macro.priceLevel, prodM = A.prodMonthCost(S), cands = A.storeCands(S);
+      cands.forEach((x) => { x.net = x.est.profit - prodM; x.req = Math.max(1e6 * pl, cushion - Math.max(0, x.net) * 2); x.avail = x.left + room; });
+      let list = cands.filter((x) => x.est.profit > 0 && x.avail >= x.req && (x.avail >= 5e6 * pl || (x.net >= 0.95 * prodM && x.avail >= 3e6 * pl) || x.net >= 1.5 * prodM)).sort((a, b) => b.est.profit - a.est.profit);
+      if (!list.length) list = cands.filter((x) => x.est.profit > 0 && x.avail >= x.req).sort((a, b) => b.est.profit - a.est.profit);
+      if (list.length) {
+        const x = list[0], loan = x.left < x.req ? A.loanFor(S, x.req - x.left) : x.left < cushion ? A.loanFor(S, cushion - x.left) : 0;
+        return Object.assign({ safe: true, loan, prodM }, x);
+      }
       const c = cands.filter((x) => x.left >= 0).sort((a, b) => b.left - a.left);
-      return c.length ? Object.assign({ safe: false, loan: 0 }, c[0]) : null;
+      return c.length ? Object.assign({ safe: false, loan: 0, prodM }, c[0]) : null;
     },
     // постоянные расходы месяца (аренда, зарплаты, доставка, цех, проценты) — без налога
     monthCosts(S) { const f = BK.billsForecast ? BK.billsForecast(S) : null; return f ? f.bills : 0; },
@@ -47,20 +60,32 @@ var BK = globalThis.BK || (globalThis.BK = {});
     },
     // сколько кредита взять кнопками по 5 млн, чтобы закрыть разрыв с запасом
     loanFor(S, need) { return Math.ceil((need + 1e6 * S.macro.priceLevel) / 5e6) * 5e6; },
-    // вторая (и следующая) точка: все открытые точки сами в плюсе за прошлый месяц, ничего не открывается,
-    // есть помещение с хорошим прогнозом, и после аренды (можно с кредитом) на счёте останется запас на 2 месяца
-    // обязательных платежей 1-го числа (их покрывает и выручка, поэтому запас ≈ 1 месяц расходов + подушка)
+    // кредит под выбранную первую точку: реальный лимит, свободный остаток и сколько взять (не больше свободного)
+    firstLoan(S, p) {
+      const room = A.loanRoom(S), limit = E().loanLimit(S), used = S.loan;
+      if (!p) return { room, limit, used, need: 0, want: 0, take: 0, ok: false };
+      const cushion = A.cushion(S), req = p.req != null ? p.req : cushion;
+      const need = Math.max(0, req - p.left);
+      const want = p.loan || (p.left < cushion ? A.loanFor(S, Math.max(1e5, Math.max(need, cushion - p.left))) : 0);
+      const take = Math.min(room, want);
+      return { room, limit, used, need, want, take, ok: take >= need };
+    },
+    // вторая точка: первая уже отработала месяц и есть помещение с прогнозом ≥ 150 тыс./мес; её можно открыть,
+    // даже пока первая раскручивается и сеть в минусе (цех рассчитан на 5–8 точек). Запас на раскрутку второй — 1,5 млн.
+    // Третья и следующие: все открытые точки в плюсе за прошлый месяц, сеть в плюсе, запас 2,5 млн (можно с кредитом).
     nextStore(S) {
       const open = S.stores.filter((s) => s.status !== 'opening');
       if (!open.length || open.length < S.stores.length) return { ok: false, why: 'opening' };
       if (open.some((s) => !s.last)) return { ok: false, why: 'first-month' };
-      if (open.some((s) => s.last.profit <= 0)) return { ok: false, why: 'loss' };
-      // вторая точка — даже если сеть в целом в минусе (одну точку цех не окупает); третья и дальше — только когда сеть в плюсе
-      const last = S.history[S.history.length - 1];
-      if (S.stores.length >= 2 && (!last || last.profit <= 0)) return { ok: false, why: 'net' };
+      if (S.stores.length >= 2) {
+        if (open.some((s) => s.last.profit <= 0)) return { ok: false, why: 'loss' };
+        const last = S.history[S.history.length - 1];
+        if (!last || last.profit <= 0) return { ok: false, why: 'net' };
+      }
       const bills = A.monthCosts(S), pl = S.macro.priceLevel;
       const room = Math.max(0, A.loanRoom(S) - bills); // часть лимита держим про запас — на месяц расходов
-      const cands = A.storeCands(S).filter((x) => x.est.profit >= 1.5e5 * pl).map((x) => Object.assign(x, { need: x.capex + Math.max(A.cushion(S), bills) }));
+      const cush = S.stores.length === 1 ? 1.5e6 * pl : A.cushion(S);
+      const cands = A.storeCands(S).filter((x) => x.est.profit >= 1.5e5 * pl).map((x) => Object.assign(x, { need: x.capex + Math.max(cush, bills) }));
       if (!cands.length) return { ok: false, why: 'offers' };
       const ok = cands.filter((x) => S.cash + room >= x.need).sort((a, b) => b.est.profit - a.est.profit);
       if (!ok.length) return { ok: false, why: 'cash', cands };
@@ -104,7 +129,7 @@ var BK = globalThis.BK || (globalThis.BK = {});
   const tab = (t) => { const ui = APP().ui; if (ui.tab !== t) APP().ACT.tab({ arg: t }); };
   const byText = (sel, re) => [...document.querySelectorAll(sel)].find((el) => re.test(el.textContent));
   const secBy = (re) => { const h = byText('#pbody .sec > h3', re); return h ? h.parentElement : null; };
-  const loan5 = () => { APP().ACT.loan({ arg: 5e6 }); };
+  const loan5 = (amt) => { APP().ACT.loan({ arg: amt || 5e6 }); };
 
   /* ---------- звук обучения (этап «озвучка») ----------
      Одно событие — один звук: появление карточки — тихий щелчок, выполнение шага — короткий «тап»,
@@ -143,14 +168,21 @@ var BK = globalThis.BK || (globalThis.BK = {});
       title: 'Первая точка: прогноз и запас',
       body(S) {
         const p = storePick(S);
-        const gen = `<p>Главное — строка <b>«Прогноз прибыли»</b>: столько точка даст в месяц, когда раскрутится. Первые недели гостей ~60% от прогноза, а зарплаты и аренда — 1-го числа, поэтому после аренды оставьте на счёте <b>≥ ${fm(A.cushion(S))}</b>. Оплата «за год» уже учтена в строке «останется».</p>`;
+        const gen = `<p><b>«Прогноз прибыли»</b> — это сколько точка даст в месяц, когда раскроется. Но цех общий для всех точек: вычтите из прогноза его постоянные расходы (≈ ${fm(A.prodMonthCost(S))}/мес — аренда, пекари, коммуналка). Точка с сильным прогнозом сама покрывает цех — ей хватит запаса ≈ 1 млн; слабой точке оставьте <b>≥ ${fm(A.cushion(S))}</b>, иначе не хватит на вторую точку. Первые недели гостей ~60% от прогноза, а зарплаты и аренда — 1-го числа. Оплата «за год» уже учтена в строке «останется».</p>`;
         if (!p) return gen;
-        const needLoan = p.left < A.cushion(S) && A.loanRoom(S) > 0;
-        const rec = p.safe ? `<p class="tut-rec">Советуем: <b>${esc(p.o.address)}</b> — прогноз ≈ <b>${fm(p.est.profit)}/мес</b>. ${needLoan ? `Своих денег на запас не хватит: сначала <b>кредит 5 млн</b> (это нормально — расскажем дальше), тогда останется ≈ ${fm(p.left + Math.min(5e6, A.loanRoom(S)))}.` : `После аренды останется ${fm(p.left)}.`}</p>`
+        const l = A.firstLoan(S, p);
+        const netTxt = p.net != null ? (p.net >= 0 ? ` После постоянных расходов цеха ≈ <b>${fm(p.net)}/мес</b>.` : ` Одна она цех не окупает (${fm(p.net)}/мес) — цех рассчитан на несколько точек, вторую открывайте после первого отчёта.`) : '';
+        const creditTxt = l.take > 0
+          ? ` Своих денег на запас не хватит: свободно по кредиту <b>${fm(l.room)}</b> из лимита ${fm(l.limit)}${l.used > 0 ? ` (занято ${fm(l.used)})` : ''}; возьмите <b>${fm(l.take)}</b> — тогда на счёте останется ≈ ${fm(p.left + l.take)}.`
+          : (p.left < A.cushion(S) && l.room <= 0 ? ' Свободный кредитный лимит исчерпан — запас не пополнить: отложите покупки и выбирайте в событиях самые дешёвые варианты.' : ` После аренды останется ${fm(p.left)}.`);
+        const rec = p.safe ? `<p class="tut-rec">Советуем: <b>${esc(p.o.address)}</b> — прогноз ≈ <b>${fm(p.est.profit)}/мес</b>.${netTxt}${creditTxt}</p>`
           : `<p class="tut-rec">Запаса не оставляет ни одно помещение. Возьмите то, после которого останется больше денег (<b>${esc(p.o.address)}</b>), и сразу кредит.</p>`;
         return rec + gen;
       },
-      acts(S) { const p = storePick(S); return p && p.left < A.cushion(S) && A.loanRoom(S) > 0 ? [{ id: 'loan5', label: 'Взять кредит 5 млн', primary: true }] : []; } },
+      acts(S) {
+        const p = storePick(S), l = p ? A.firstLoan(S, p) : null;
+        return p && p.left < A.cushion(S) && l && l.take > 0 ? [{ id: 'loan5', label: `Взять кредит ${fm(l.take)}`, primary: true, arg: l.take }] : [];
+      } },
     { id: 'time', seq: true, n: 3, pause: true, start: () => { if (phone()) window.scrollTo(0, 0); }, target: () => $('.hud .speed'), title: 'Время и пауза',
       body(S) { const s0 = S.stores[0], d = s0 && s0.status === 'opening' ? Math.max(0, s0.openDay - S.day) : 0; return `<p>Время пошло: <b>1 секунда — 1 день</b>. Пауза — эта кнопка${phone() ? '' : ' или пробел'}, ×3 и ×10 — быстрее.${d ? ` Точка откроется через ${H().nw(d, 'день', 'дня', 'дней')}.` : ''}</p><p>На важных шагах обучения игра сама встаёт на паузу.</p>`; }, ok: 'Понятно' },
     { id: 'dash', seq: true, n: 4, pause: true, start: () => tab('dash'), target: () => $('#pbody .sec.att'), title: '«Сводка» и «Требует внимания»',
@@ -159,9 +191,9 @@ var BK = globalThis.BK || (globalThis.BK = {});
       target: (S, ui) => (ui.tab === 'fin' ? $('#pbody [data-act="loan"][data-arg="5000000"]') : $('#tabs [data-arg="fin"]')),
       title: 'Кредит — до первого 1-го числа',
       body(S, ui) {
-        const r = E().loanRate(S);
-        const head = ui.tab === 'fin' ? '<p>Нажмите <b>«Взять 5 млн»</b>.</p>' : '<p>Откройте вкладку <b>«Финансы»</b>.</p>';
-        return `${head}<p>Кредит на старте — это нормально: первые месяцы точка раскручивается и сеть в минусе, а зарплаты, аренду и цех платить 1-го числа. Проценты ≈ ${fm(5e6 * r / 12)} в месяц.</p><p>Без запаса легко получить <b>кассовый разрыв</b> (денег не хватает на платежи), а 3 месяца подряд в минусе — банкротство. Вернёте, когда сеть выйдет в плюс, — «Требует внимания» подскажет.</p>`;
+        const r = E().loanRate(S), room = A.loanRoom(S), limit = E().loanLimit(S);
+        const head = ui.tab === 'fin' ? '<p>Нажмите кнопку кредита: банк выдаст запрошенную сумму в пределах свободного лимита.</p>' : '<p>Откройте вкладку <b>«Финансы»</b>.</p>';
+        return `${head}<p>Кредит на старте — это нормально: первые недели точка раскручивается и сеть в минусе, а зарплаты, аренду и цех платить 1-го числа. Лимит сейчас <b>${fm(limit)}</b>, занято ${fm(S.loan)}, свободно <b>${fm(room)}</b>; каждый миллион обходится ≈ ${fm(1e6 * r / 12)} в месяц (текущий долг — ≈ ${fm(S.loan * r / 12)}). Не вкладывайте весь лимит в одну дорогую точку, оставьте деньги на вторую.</p><p>Без запаса легко получить <b>кассовый разрыв</b> (денег не хватает на платежи), а 3 месяца подряд в минусе — банкротство. Вернёте, когда сеть выйдет в плюс, — «Требует внимания» подскажет.</p>`;
       }, ok: 'Не сейчас', okPlain: true },
     { id: 'alloc', seq: true, n: 6, pause: true, start: () => tab('fin'),
       target: () => { const i = $('#al-reserve'); return i ? i.closest('.sec') : null; },
@@ -199,7 +231,7 @@ var BK = globalThis.BK || (globalThis.BK = {});
         const low = A.lowMoney(S);
         return `<p>Пока вы не выберете, время стоит. На счёте <b>${fm(S.cash)}</b>${S.reserve > 0 ? ` и ${fm(S.reserve)} в резерве` : ''}.</p>${low ? '<p>Денег мало — берите <b>самый дешёвый вариант</b> (подсвечен), даже если он хуже: главное — дожить до 1-го числа без минуса.</p>' : `<p>Денег хватает — можно заплатить за лучший исход, но оставьте запас на 1-е число (≈ ${fm(A.monthCosts(S))}). Когда денег мало — всегда <b>самый дешёвый вариант</b> (подсвечен).</p>`}`;
       }, ok: 'Понятно' },
-    { id: 'second', n: 11, pause: true, trig: (S) => { const o = S.stores.filter((x) => x.status !== 'opening'); return o.length >= 1 && o.every((x) => x.last && x.last.profit > 0); },
+    { id: 'second', n: 11, pause: true, trig: (S) => { const o = S.stores.filter((x) => x.status !== 'opening'); return o.length >= 1 && o.every((x) => x.last) && (S.stores.length === 1 || o.every((x) => x.last.profit > 0)); },
       start: () => tab('market'),
       target(S) { const n = nextStore(S); return (n.ok && $(`#pbody [data-offer="${n.pick.o.id}"]`)) || $('#tabs [data-arg="market"]'); },
       key(S) { const n = nextStore(S); return (n.ok && $(`#pbody [data-act="rent"][data-arg="${n.pick.o.id}"]`)) || null; },
@@ -210,7 +242,7 @@ var BK = globalThis.BK || (globalThis.BK = {});
         if (n.ok) rec = `<p class="tut-rec">Сейчас подходит: <b>${esc(n.pick.o.address)}</b> — прогноз ≈ <b>${fm(n.pick.est.profit)}/мес</b>${n.loan > 0 ? `; не хватает ${fm(n.loan)} — сначала кредит` : ''}.</p>`;
         else if (n.why === 'cash') rec = '<p class="tut-rec">Сейчас денег на запас не хватает — подождите месяц-другой: выручка растёт, а с ней и кредитный лимит.</p>';
         else if (n.why === 'offers') rec = '<p class="tut-rec">Сейчас на рынке нет помещения с хорошим прогнозом — новые появляются раз в 1–2 недели.</p>';
-        return `${rec}<p>Точка в плюсе. Цех рассчитан на 5–8 точек, поэтому с одной точкой сеть в целом в минусе. Следующую открывайте, когда:</p><ul class="tut-list plain"><li>все точки в плюсе за прошлый месяц;</li><li>после аренды останется ≥ ${fm(A.cushion(S))} — можно с кредитом, но не выбирайте лимит до конца;</li><li>третью и дальше — только когда в плюсе вся сеть («Сводка» → «Прибыль»).</li></ul>`;
+        return `${rec}<p>Вторую точку открывайте, как только первая отработала первый месяц и есть деньги на аренду с запасом (можно с кредитом) — даже если первая ещё раскручивается и сеть в минусе: цех рассчитан на 5–8 точек, одной точкой его не окупить.</p><ul class="tut-list plain"><li>первая точка уже дала первый отчёт;</li><li>после аренды второй останется ≥ ${fm(1.5e6 * S.macro.priceLevel)} (можно с кредитом, но не выбирайте лимит до конца);</li><li>третью и следующие — когда все точки в плюсе за прошлый месяц и сеть в плюсе («Сводка» → «Прибыль»).</li></ul>`;
       },
       acts: (S) => { const n = nextStore(S); return n.ok && n.loan > 0 && A.loanRoom(S) > 0 ? [{ id: 'loan5', label: 'Взять 5 млн', primary: true }] : []; }, ok: 'Понятно' },
     { id: 'final', n: 12, pause: true, trig: (S) => isDone(S, 'second') && (S.stores.length >= 2 || S.day >= 240), target: () => $('.hud .goal'),
@@ -224,6 +256,8 @@ var BK = globalThis.BK || (globalThis.BK = {});
   function pick(S) {
     const T = st(S);
     if (!isDone(S, 'event') && isDone(S, 'store') && STEP.event.trig(S)) return 'event'; // событие с выбором — вне очереди
+    // срочный кассовый разрыв важнее уже открытой карточки расширения; после закрытия gap шаг second вернётся сам
+    if (T.step === 'second' && !isDone(S, 'gap') && STEP.gap.trig(S)) return 'gap';
     if (T.step && STEP[T.step] && !isDone(S, T.step)) return T.step;
     for (const s of STEPS) {
       if (!s.seq || isDone(S, s.id)) continue;
@@ -250,7 +284,7 @@ var BK = globalThis.BK || (globalThis.BK = {});
     const acts = s.acts ? s.acts(S, ui) : [];
     const html = `<div class="tut-eb"><span>Обучение · шаг ${s.n} из ${TOTAL}</span><span class="tut-dots" aria-hidden="true">${STEPS.map((x) => `<i class="${isDone(S, x.id) ? 'd' : x.id === s.id ? 'c' : ''}"></i>`).join('')}</span></div>
       <h3 id="tut-t">${s.title}</h3><div class="tut-tx">${s.body(S, ui)}</div>
-      <div class="tut-f">${acts.map((a) => `<button type="button" class="btn${a.primary ? ' primary' : ''}" data-tut="${a.id}">${a.label}</button>`).join('')}${s.ok ? `<button type="button" class="btn${acts.length || s.okPlain ? '' : ' primary'}" data-tut="ok">${s.ok}</button>` : ''}${s.id === 'final' ? '' : '<button type="button" class="btn ghost" data-tut="skip">Пропустить обучение</button>'}</div>`;
+      <div class="tut-f">${acts.map((a) => `<button type="button" class="btn${a.primary ? ' primary' : ''}" data-tut="${a.id}"${a.arg != null ? ` data-tut-arg="${esc(a.arg)}"` : ''}>${a.label}</button>`).join('')}${s.ok ? `<button type="button" class="btn${acts.length || s.okPlain ? '' : ' primary'}" data-tut="ok">${s.ok}</button>` : ''}${s.id === 'final' ? '' : '<button type="button" class="btn ghost" data-tut="skip">Пропустить обучение</button>'}</div>`;
     if (html !== curHtml) { card.querySelector('.tut-in').innerHTML = html; curHtml = html; }
   }
   function onCardClick(e) {
@@ -259,7 +293,7 @@ var BK = globalThis.BK || (globalThis.BK = {});
     const k = b.dataset.tut, s = STEP[cur];
     if (k === 'skip') { finish(S, true); return; }
     if (k === 'ok') { complete(S, cur); return; }
-    if (k === 'loan5') loan5();
+    if (k === 'loan5') loan5(b.dataset.tutArg ? +b.dataset.tutArg : 0);
     else if (k === 'alloc') { E().setAlloc(S, A.alloc(S)); APP().refresh(); }
     else if (k === 'pay') { for (const kind of ['seller', 'baker']) E().setPay(S, kind, A.payTarget(S, kind)); APP().refresh(); }
     curHtml = ''; lastCheck = 0;

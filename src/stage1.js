@@ -464,6 +464,25 @@ var BK = globalThis.BK || (globalThis.BK = {});
     return true;
   }
   function msList(S) { const T = T0(S); return MS.map((m) => ({ id: m.id, name: m.name, day: T && T.ms[m.id] != null ? T.ms[m.id] : null })); }
+  // Чек-лист «что нужно для второй вывески»: все условия сразу, а не только ближайшее.
+  // Нужен интерфейсу, чтобы игрок видел, какое условие держит прогресс, и что с ним делать.
+  function progress(S) {
+    const T = T0(S), c = C(), st = store(S); if (!T || !st) return [];
+    const own = Math.round(S.cash + S.reserve - S.loan), need = Math.round(c.READY_CASH * S.macro.priceLevel);
+    const od = T.openDay == null ? 0 : S.day - T.openDay;
+    const best = T.days.slice(-14).reduce((m, x) => Math.max(m, x[0]), 0);
+    const rating = E().storeRating(S, st);
+    const s17done = !!T.seen.s17 || storyF(S).mentor === 'enemy';
+    const reach = !!(T.ms.g100 != null || T.ms.r45 != null);
+    const short = r1000(Math.max(0, need - own));
+    return [
+      { id: 'days', name: `Отработать ${Math.ceil(c.READY_MIN_DAYS / 30.4)} мес.`, done: od >= c.READY_MIN_DAYS, now: `${Math.min(od, c.READY_MIN_DAYS)} из ${c.READY_MIN_DAYS} дн.`, hint: 'Банк смотрит на устойчивость — не закрывайтесь раньше срока.' },
+      { id: 'streak', name: `${c.READY_STREAK} месяца в плюсе подряд`, done: T.streak >= c.READY_STREAK, now: `${T.streak} из ${c.READY_STREAK}`, hint: 'Минусовой месяц обнуляет серию. Перед 1-м числом проверьте загрузку, списания, цены и лишние смены: летом поток у вуза падает, а зарплаты остаются.' },
+      { id: 'reach', name: `${c.G100} гостей за день или ${String(c.R45).replace('.', ',')}★`, done: reach, now: `лучший день ${best} гостей · ${rating.toFixed(2).replace('.', ',')}★`, hint: 'Гостей дают часы под поток района, цены под кошелёк, свежая витрина и рейтинг. В пик помогает второй человек за стойкой.' },
+      { id: 's17', name: 'Решить судьбу «Калача»', done: s17done, now: s17done ? 'решено' : 'письмо после 4-го месяца', hint: 'Когда придёт письмо Рашида, выберите ответ в ленте.' },
+      { id: 'cash', name: `Свои деньги ${fm(r1000(need))}`, done: own >= need, now: S.loan > 0 ? `${fm(r1000(Math.max(0, own)))} · счёт ${fm(r1000(S.cash))} − кредит ${fm(r1000(S.loan))}` : `${fm(r1000(Math.max(0, own)))}${short ? ` · не хватает ${fm(short)}` : ''}`, hint: S.loan > 0 ? 'Кредит вычитается из «своих денег». Новый помощник окупается только при загрузке выше 100 %: иначе зарплаты съедают плюс.' : `Нужно ещё ${fm(short)}. Держите плюс: проверьте лишние смены, списания и цену корзины.` },
+    ];
+  }
   // ближайшая цель для HUD: что именно и сколько осталось
   function nextGoal(S) {
     const T = T0(S), c = C(), st = store(S);
@@ -893,7 +912,7 @@ var BK = globalThis.BK || (globalThis.BK = {});
   BK.Stage1 = {
     HEROES, CARDS, MS, EV, start, pick, spotCost, spotPreview, hoursCover, on, running, store, hero, card, choose, queue,
     setHours, setDayOff, menuAdd, menuRemove, menuWhy, inviteGulya, gulyaAvail, gulyaLvl, hire, hireWhy, takeLoan, loanRoom, loanWhy,
-    avg7, msList, nextGoal, advice, advisor, secondWhy, openSecond, finish, nextPreview, perfK, fail, skip, copyCarry, milestone, wrap,
+    avg7, msList, nextGoal, progress, advice, advisor, secondWhy, openSecond, finish, nextPreview, perfK, fail, skip, copyCarry, milestone, wrap,
     hname, sex, hword,                                          // имя и родовые формы героя (PLAN.md §8.1)
     timeLine, helpLine, outage, sharesFallback, kalachMonthly,
     daySig, _rnd: rnd,

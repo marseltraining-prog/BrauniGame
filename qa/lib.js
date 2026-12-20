@@ -25,7 +25,11 @@ async function openPage(browser, vpName, opts = {}) {
   await p.route(/fonts\.(googleapis|gstatic)/, (r) => r.abort());
   if (opts.seed) await p.addInitScript((seed) => { let x = seed >>> 0; Math.random = () => { x = (x + 0x6D2B79F5) >>> 0; let t = x; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }, opts.seed);
   if (opts.save) await p.addInitScript((s) => { try { localStorage.setItem('bk-ufa-save-v1', s); } catch (e) {} }, opts.save);
-  await p.goto(URL);
+  // интерактивная заставка «Первая чашка» (src/ui/first-cup.js) по умолчанию не должна перекрывать старт
+  // в общих сценариях: помечаем её показанной до загрузки. qa/first-cup.js передаёт { firstCup: true } —
+  // тогда флага нет и проверяется настоящий первый запуск.
+  if (!opts.firstCup) await p.addInitScript(() => { try { localStorage.setItem('bk-ufa-first-cup', 'seen'); } catch (e) {} });
+  await p.goto(opts.url || URL);
   // обучение новичка (по умолчанию на стартовом экране включено, если сохранений нет) в общих сценариях выключено;
   // его проверяет qa/tutorial.js (opts.tutorial: true — оставить выбор по умолчанию). Не через addInitScript: чтение
   // localStorage в самом начале загрузки страницы сразу после записи больших сохранений давало устаревшие данные.
@@ -166,4 +170,17 @@ async function flush(p) {
   await p.waitForTimeout(40);
 }
 
-module.exports = { chromium, URL, VIEWPORTS, openPage, layoutCheck, tickDays, realTicks, flush };
+/* Пропустить заставку «Первая чашка» (src/ui/first-cup.js), если она открыта на странице.
+   Нужна QA-сценариям с прямым goto без openPage. Нажимает штатную кнопку «Пропустить» DOM-кликом
+   (без жеста мыши: проверки звука не должны принять его за первый жест игрока). Если заставки нет
+   (старая сборка, флаг уже стоит, есть сохранение) — сразу false и никаких действий. */
+async function skipFirstCup(p) {
+  const btn = p.locator('#firstCup [data-fc="skip"]').first();
+  if ((await btn.count()) === 0) return false;
+  await btn.waitFor({ state: 'visible', timeout: 5000 });
+  await btn.evaluate((el) => el.click());
+  await p.waitForFunction(() => !document.getElementById('firstCup'), null, { timeout: 5000 });
+  return true;
+}
+
+module.exports = { chromium, URL, VIEWPORTS, openPage, layoutCheck, tickDays, realTicks, flush, skipFirstCup };

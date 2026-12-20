@@ -7,6 +7,7 @@
 //  события — самый дешёвый вариант, когда денег мало, иначе случайный; следующая точка — когда все точки в плюсе
 //  и после аренды остаётся запас на 2 месяца; «Цех загружен» → самое дешёвое оборудование на мощность; кредит гасит по подсказке.
 //  Ни обучения персонала, ни ремонтов, ни культуры, ни риелтора, меню и цены не трогает.
+//  Если после выбора цеха ни одно первое помещение не по карману — проблемный старт: отдельно в статистике (0 точек, не банкротство), входит в общее число и флаг провала проверки.
 // Запуск: node sim/newbie.js [сидов=8] [лет=2] [easy|normal|hard] [--plain] [--quiet]
 //  --plain — тот же новичок БЕЗ советов (распределение по умолчанию 15/3/5, без кредита заранее, первая точка — самая «выручечная»,
 //  без проверки перед 1-м числом; на кассовый разрыв реагирует кредитом только после тоста) — для сравнения.
@@ -35,6 +36,10 @@ function play(seed, years, difficulty, plain) {
   let first;
   if (plain) first = A.storeCands(S).filter((x) => x.left >= 0).sort((a, b) => b.est.rev - a.est.rev)[0];
   else first = A.storePick(S);
+  if (!first) { // проблемный старт: доступного первого предложения нет — учитываем как провал на старте, не выбрасывая из статистики
+    const liq = S.cash + S.reserve;
+    return { seed, lost: null, stores: 0, st2: null, cash: Math.round(S.cash / 1e6), loan: Math.round(S.loan / 1e6), reserve: Math.round(S.reserve / 1e6), y1p: 0, y2p: 0, minLiq: +(liq / 1e6).toFixed(1), negDays: 0, gaps: 0, pm1: null, quits: S.stats.quits, startFail: true };
+  }
   if (!plain && first.loan) takeLoanClicks(S, first.loan); // лучшее помещение — с кредитом, если без него не остаётся запаса
   E.rentStore(S, first.o.id);
   if (!plain) { if (!S.loan) takeLoanClicks(S, 5e6); log.loans++; E.setAlloc(S, A.alloc(S)); }
@@ -108,7 +113,8 @@ if (require.main === module) {
   for (let s = 1; s <= seeds; s++) rows.push(play(s * 7919, years, diff, plain));
   if (!flags.has('--quiet')) console.table(rows);
   const lost = rows.filter((r) => r.lost != null).length;
-  console.log(`${plain ? 'новичок без советов' : 'новичок по советам обучения'} · ${diff} · ${seeds} сидов × ${years} г.: банкротств ${lost}/${seeds}, точек (медиана) ${rows.map((r) => r.stores).sort((a, b) => a - b)[Math.floor(rows.length / 2)]}, кассовых разрывов 1-го числа ${rows.reduce((a, r) => a + r.gaps, 0)}`);
-  process.exitCode = !plain && lost ? 1 : 0;
+  const startFail = rows.filter((r) => r.startFail).length;
+  console.log(`${plain ? 'новичок без советов' : 'новичок по советам обучения'} · ${diff} · ${seeds} сидов × ${years} г.: банкротств ${lost}/${seeds}${startFail ? `, проблемных стартов ${startFail}/${seeds}` : ''}, точек (медиана) ${rows.map((r) => r.stores).sort((a, b) => a - b)[Math.floor(rows.length / 2)]}, кассовых разрывов 1-го числа ${rows.reduce((a, r) => a + r.gaps, 0)}`);
+  process.exitCode = (!plain && (lost + startFail)) ? 1 : 0;
 }
 module.exports = { play };

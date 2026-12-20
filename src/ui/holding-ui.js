@@ -340,7 +340,7 @@ var BK = globalThis.BK || (globalThis.BK = {});
       hold: () => openInfo(),
       holdChoose: () => openChoose(),
       holdPick: (d) => { const S = APP().state; const r = HD().choose(S, d.arg); if (!r.ok) { APP().toast('Не получилось', r.msg || '', 'warn'); return; } APP().save(); APP().closeModal(); if (!openScene()) openInfo(); },
-      holdNone: () => { const S = APP().state; HD().choose(S, 'none'); APP().save(); APP().closeModal(); APP().toast('Без холдинга', 'История закончится как обычно.', 'good'); },
+      holdNone: () => { const S = APP().state; const r = HD().choose(S, 'none'); if (!r.ok) { APP().toast('Не получилось', r.msg || '', 'warn'); return; } APP().save(); APP().closeModal(); APP().toast('Без холдинга', 'История закончится как обычно.', 'good'); },
       holdScene: () => { if (!openScene()) APP().toast('Холдинг', 'Сейчас сцена не ждёт.', 'warn'); },
       holdAns: (d) => {
         const S = APP().state; const r = HD().resolve(S, +d.arg);

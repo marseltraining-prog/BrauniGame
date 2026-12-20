@@ -164,6 +164,7 @@ var BK = globalThis.BK || (globalThis.BK = {});
     return `<fieldset class="diffpick"><legend>Сложность</legend><div class="diffopts">${['easy', 'normal', 'hard'].map((d) => `<label class="diffopt ${d}"><input type="radio" name="difficulty" value="${d}"${d === 'normal' ? ' checked' : ''}><span class="dn">${diffName(d)}</span><span class="dm">${DIFF_UI[d].cash}<br>победа ${DIFF_UI[d].win}</span></label>`).join('')}</div><p class="diffdesc" id="diffDesc" aria-live="polite">${DIFF_UI.normal.desc}</p></fieldset>`;
   }
   function startScreen() {
+    if (BK.FirstCup) BK.FirstCup.close(); // перерисовали старт (возврат из игры/меню) — слой знакомства убрать
     const el = $('#start');
     el.className = 'start';
     el.hidden = false;
@@ -192,6 +193,7 @@ var BK = globalThis.BK || (globalThis.BK = {});
     if (BK.PrologueUI) BK.PrologueUI.bindStart(el); // «Как начать»: пролог «Бариста» или сразу своя сеть
     bindCity(el);
     bindHero(el); // имя и пол героя (PLAN.md §8.1)
+    if (BK.FirstCup) BK.FirstCup.onStart(el); // «Первая чашка»: кнопка повтора знакомства на стартовом экране
     $('#startForm').addEventListener('submit', (e) => { e.preventDefault(); if (BK.Slots.beforeNew()) startNew($('#companyName').value.trim() || 'Пекарня «Каравай»', diffSel(), { scen: 'random', strat: $('#startForm').strategyValue ? $('#startForm').strategyValue() : '', heroName: heroPickedName(), heroG: heroPickedG(), city: cityPicked() }); });
     $('#startCodeBtn').addEventListener('click', () => {
       try { const st = importCode($('#startCode').value); if (!BK.Slots.beforeNew()) return; continueGame(st); save(); toast('Игра загружена', `${st.company}, ${E.fmtDate(st.day)}`, 'good'); } catch (e) { toast('Код не подошёл', 'Проверьте, что он скопирован целиком.', 'bad'); }
@@ -297,7 +299,7 @@ var BK = globalThis.BK || (globalThis.BK = {});
     }));
   }
   const heroPickedGS = () => { const b = $('#modal [data-heroset="f"]'); return b && b.getAttribute('aria-pressed') === 'true' ? 'f' : 'm'; };
-  function hideStart() { const el = $('#start'); el.hidden = true; el.innerHTML = ''; $('#toasts').innerHTML = ''; }
+  function hideStart() { if (BK.FirstCup) BK.FirstCup.close(); const el = $('#start'); el.hidden = true; el.innerHTML = ''; $('#toasts').innerHTML = ''; }
   // новая игра со стартового экрана: пролог «Бариста» (src/ui/prologue.js) или сразу своя сеть
   // данные стратегий: события пути — в общий список, достижения — в список достижений (борьба с дублями внутри)
   function attachStratData() {
@@ -1085,12 +1087,13 @@ var BK = globalThis.BK || (globalThis.BK = {});
     if (BK.Sound) { BK.Sound.arm(); BK.Sound.sync(); BK.Sound.music('game'); } // живость: звук (кнопка в HUD) — первый жест игрока снимает запрет браузера; музыка — спокойный фон игры
     if (hot && hot.state) { continueGame(hot.state); ui.speed = hot.speed != null ? hot.speed : 1; }
     else startScreen();
+    if (BK.FirstCup) BK.FirstCup.maybeShow(); // «Первая чашка»: только первый запуск без сохранений (не мешает продолжению и QA)
     requestAnimationFrame(frame);
     if (globalThis.claude && globalThis.claude.hot && globalThis.claude.hot.snapshot) {
       try { globalThis.claude.hot.snapshot(() => (S ? { state: stripState(S), speed: ui.speed } : {})); } catch (e) {}
     }
   }
-  BK.App = { boot, get state() { return S; }, ui, ACT, save, exportCode, setSpeed, openModal, closeModal, toast, newGame, startNew, continueGame, toStart, openRussia, cityView, refresh };
+  BK.App = { boot, get state() { return S; }, ui, ACT, save, exportCode, setSpeed, openModal, closeModal, toast, newGame, startNew, continueGame, toStart, openRussia, cityView, refresh, skipFirstCup: () => { if (BK.FirstCup) BK.FirstCup.skip(); } };
   attachStratData(); // события и достижения стратегий — до первой отрисовки (strat-events.js)
   const h = globalThis.claude && globalThis.claude.hot;
   if (h && h.ready) h.ready(boot); else boot(h && h.data ? h.data : null);

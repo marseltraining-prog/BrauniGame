@@ -30,6 +30,7 @@
 const path = require('path');
 const fs = require('fs');
 const { chromium } = require('playwright');
+const { skipFirstCup } = require('./lib');
 
 const args = {};
 process.argv.slice(2).forEach((a) => { const m = /^--([^=]+)=(.*)$/.exec(a); if (m) args[m[1]] = m[2]; });
@@ -203,6 +204,7 @@ function pageTools() {
   await p.goto('file://' + PAGE);
   await p.evaluate(() => { try { localStorage.clear(); } catch (e) {} });
   await p.reload();
+  if (await skipFirstCup(p)) await p.reload(); // штатный пропуск; дальше reload-ы старого кода сохраняют флаг 'seen'
 
   const isNew = await p.evaluate(() => !!(BK.Sound && typeof BK.Sound.renderMusic === 'function'));
   console.log('Страница: ' + PAGE);

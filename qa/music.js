@@ -10,6 +10,7 @@
    Запуск: export NODE_PATH=~/.bk-tools/node_modules && node build.js && node qa/music.js  */
 const path = require('path');
 const { chromium } = require('playwright');
+const { skipFirstCup } = require('./lib');
 
 const URL = 'file://' + path.join(__dirname, '..', 'dist', 'local.html');
 let bad = 0;
@@ -109,6 +110,7 @@ async function open(browser, store) {
   if (store) await p.addInitScript((s) => { try { Object.keys(s).forEach((k) => localStorage.setItem(k, s[k])); } catch (e) {} }, store);
   await p.goto(URL);
   if (!store) await p.evaluate(() => { try { localStorage.clear(); } catch (e) {} }); // чистая настройка звука
+  if (await skipFirstCup(p)) await p.reload(); // штатный пропуск; перезагрузка — чистое состояние звука для замеров
   return p;
 }
 const gesture = (p) => p.keyboard.press('Tab'); // первый жест игрока: клавиша (слушатель — на document)

@@ -2,7 +2,7 @@
    Requires a complete, reviewed coverage manifest; never fabricates scene flags.
    Run sequentially after the CLI coverage: NODE_PATH=... node qa/story-branches.js
    BR=webkit selects WebKit. Each invocation covers both genders/themes/viewports. */
-const fs = require('fs'), path = require('path');
+const fs = require('fs'), path = require('path'), http = require('http');
 const { chromium, webkit } = require('playwright');
 const { openPage, layoutCheck } = require('./lib');
 const root = path.resolve(__dirname, '..');
@@ -118,12 +118,20 @@ async function resolution(p, target, meta, label, reload) {
 (async () => {
   const coverage = readManifest(), type = process.env.BR === 'webkit' ? webkit : chromium;
   fs.mkdirSync(out, { recursive: true });
+  /* На file:// Chromium может отдать перезагруженной странице новое пустое хранилище после серии reload.
+     Для этой проверки подаём тот же dist/local.html по локальному HTTP — как публичную игру на сайте. */
+  const server = http.createServer((req, res) => {
+    if (req.url.split('?')[0] === '/dist/local.html') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); fs.createReadStream(path.join(root, 'dist', 'local.html')).pipe(res); }
+    else { res.writeHead(404); res.end(); }
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const localUrl = `http://127.0.0.1:${server.address().port}/dist/local.html`;
   const browser = await type.launch();
   try {
     for (const vp of ['d1440','m360']) for (const dark of [false,true]) for (const gender of ['m','f']) {
       const config = `${type.name()}-${vp}-${dark ? 'dark' : 'light'}-${gender}`;
       console.log(config);
-      const p = await openPage(browser, vp, { dark, seed: 7919 });
+      const p = await openPage(browser, vp, { dark, seed: 7919, url: localUrl });
       await p.emulateMedia({ reducedMotion: 'reduce' });
       const catalog = await p.evaluate(() => BK.Story.scenes().map(s => ({ id: s.id, n: s.choices.length })));
       const keys = new Set(coverage.targets.map(t => t.scene + ':' + t.choice));
@@ -154,7 +162,7 @@ async function resolution(p, target, meta, label, reload) {
       issues.push(...p.errs.map(e => config + ': ' + e));
       await p.context().close();
     }
-  } finally { await browser.close(); }
+  } finally { await browser.close(); await new Promise((resolve) => server.close(resolve)); }
   fs.writeFileSync(path.join(out, type.name() + '-checks.json'), JSON.stringify({ checks, issues, scenes: coverage.representatives.length,
     coverageManifest: manifestPath, limitations: ['Browser clicks one legally reached representative choice per scene; CLI verifies effects of every choice.', 'Full layout/contrast audit targets long and branch-sensitive windows; every scene receives geometry/eligibility/neutrality checks.', 'Moment animation uses the supported reduced-motion mode.'] }, null, 2));
   console.log(`${checks} checks, ${issues.length} issues`);

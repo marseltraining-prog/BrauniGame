@@ -3,6 +3,7 @@
 'use strict';
 const path = require('path');
 const { chromium } = require('playwright');
+const { skipFirstCup } = require('./lib');
 const URL = 'file://' + path.join(__dirname, '..', 'dist', 'local.html');
 let bad = 0;
 const ok = (c, m, x) => { console.log((c ? '  ок   ' : '  БЕДА ') + m + (x === undefined ? '' : ' → ' + x)); if (!c) bad++; };
@@ -10,7 +11,9 @@ const ok = (c, m, x) => { console.log((c ? '  ок   ' : '  БЕДА ') + m + (x
   const b = await chromium.launch();
   const p = await b.newPage({ viewport: { width: 1280, height: 900 } });
   const errs = []; p.on('pageerror', (e) => errs.push(String(e)));
-  await p.goto(URL); await p.waitForTimeout(300);
+  await p.goto(URL);
+  if (await skipFirstCup(p)) await p.reload(); // пропуск кнопкой; перезагрузка — чтобы клик не был жестом звука
+  await p.waitForTimeout(300);
   await p.evaluate(() => { BK.App.newGame('Тест звука', 'normal', { seed: 7919 }); BK.Sound.arm(); BK.Sound.sync(); });
   await p.mouse.click(30, 30);
   await p.evaluate(() => BK.Sound.music('game'));

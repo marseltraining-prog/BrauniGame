@@ -48,6 +48,7 @@
 const path = require('path');
 const fs = require('fs');
 const { chromium } = require('playwright');
+const { skipFirstCup } = require('./lib');
 
 const args = {};
 process.argv.slice(2).forEach((a) => { const m = /^--([^=]+)=(.*)$/.exec(a); if (m) args[m[1]] = m[2]; });
@@ -215,6 +216,7 @@ async function mediaRecCheck(browser) {
   await p.goto('file://' + PAGE);
   await p.evaluate(() => { try { localStorage.clear(); localStorage.setItem('bk-ufa-tutorial', '0'); } catch (e) {} });
   await p.reload();
+  if (await skipFirstCup(p)) await p.reload(); // штатный пропуск; перезагрузка — чистое состояние звука для замеров
 
   // В прежней сборке офлайн-замера (renderMix) нет, а запись мастер-шины может быть — проверяем их отдельно:
   // так «до» можно снять той же проверкой (в старую сборку достаточно вставить одну измерительную обвязку).

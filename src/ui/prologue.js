@@ -319,6 +319,33 @@ var BK = globalThis.BK || (globalThis.BK = {});
   function repHint(p) { return SW(p.rep < C().REP_WARN ? 'Начальник недоволен — может уволить.' : 'Мнение Рашида о вас: растёт от доп. смен и удачных «Смен», падает от усталости и плохого настроения.'); }
   const beans = (v) => { const n = Math.min(5, 1 + Math.floor(v / 20)); return `<span class="pro-beans" aria-label="уровень ${n} из 5">${'<i class="on"></i>'.repeat(n)}${'<i></i>'.repeat(5 - n)}</span>`; };
 
+  /* ---------------- «сколько до своей точки» и «как ускорить» ----------------
+     Только подсказка интерфейса: считаем по тем же числам CFG.PROLOGUE, что и endMonth(), ничего не пишем в P.
+     Это оценка «если ничего не менять»: без случайных событий, разовых желаний и процентов по вкладу сверх месяца. */
+  function paceOf(p) {
+    const c = C(), J = c.JOBS[p.job] || c.JOBS[0], r100 = (v) => Math.round(v / 100) * 100, noJob = p.fired > 0;
+    let pay = noJob ? 0 : PR().payOf(p);
+    if (!noJob) { if (p.cut > 0) pay *= 0.8; if (p.sickNow) pay *= 0.5; pay = r100(pay); }
+    const moodK = p.mood < 30 ? 0.7 : p.mood > 70 ? 1.1 : 1;
+    const tips = noJob || !pay ? 0 : r100(J.tips * (0.6 + p.sk.sales / 100) * moodK);
+    const extra = noJob ? 0 : r100((p.extra || 0) * c.EXTRA.pay * (1 + p.job * 0.15));
+    const dep = p.dep > 0 ? Math.round(p.dep * (c.DEP_RATE + (p.depBonus || 0)) / 12) : 0;
+    const debt = p.cash < 0 ? r100(-p.cash * c.DEBT_RATE) : 0;
+    const cost = PR().monthCost(p);
+    return { pay, tips, extra, dep, debt, cost, net: pay + tips + extra + dep - cost - debt };
+  }
+  // что осталось до открытия и сколько это займёт при нынешнем укладе; причину и рычаг называем прямо
+  function goalEta(p, g, pc) {
+    if (p.status !== 'run') return '';
+    if (g.ok) return 'Цель достигнута — можно открывать свою точку.';
+    const left = Math.max(0, g.need - g.sav);
+    if (left <= 0) return 'Накоплено достаточно — осталось дорасти до должности <b>«Управляющий сменой»</b>.';
+    if (p.fired > 0) return `Осталось <b>${fm(left)}</b> · сейчас вы без работы — доход вернётся после поиска`;
+    if (pc.net <= 0) return `Осталось <b>${fm(left)}</b> · накопления не растут: расходы съедают доход — измените <b>«Как живу»</b>`;
+    const months = Math.max(1, Math.ceil(left / pc.net));
+    return `Осталось <b>${fm(left)}</b> · ≈ <b>${months} ${plural(months, 'месяц', 'месяца', 'месяцев')}</b> при нынешнем темпе <small>Измените «Как живу» — срок пересчитается.</small>`;
+  }
+
   // стойка «Калача» в пикселях (src/pixel/scenes.js): герой — настроение и силы, Рашид — мнение о вас, огонь и пар живые
   function scene() { return `<div class="pro-px" id="proPxSlot"></div>`; }
   const PX = () => BK.Px && BK.Px.stage && BK.Px.scenes;
@@ -337,7 +364,7 @@ var BK = globalThis.BK || (globalThis.BK = {});
     let s = `<ol class="pro-ladder">${J.map((j, i) => `<li class="${i < p.job ? 'done' : i === p.job ? 'cur' : ''}"><span class="lb">${i < p.job ? '✓' : i + 1}</span><span class="lt">${esc(j.name)}</span></li>`).join('')}</ol>`;
     if (pc && p.status === 'run') {
       const q = pc.q, rows = [];
-      const row = (name, v, need) => rows.push(`<span class="pro-req${v >= need ? ' ok' : ''}" title="${name}: ${Math.floor(v)} из ${need}"><span>${name}</span><span class="rb"><i style="width:${Math.min(100, v / need * 100).toFixed(0)}%"></i></span></span>`);
+      const row = (name, v, need) => rows.push(`<span class="pro-req${v >= need ? ' ok' : ''}"><span class="rn">${name}</span> <span class="rv">${Math.floor(v)}/${need}</span><span class="rb"><i style="width:${Math.min(100, v / need * 100).toFixed(0)}%"></i></span></span>`);
       if (q.coffee) row('Кофе', p.sk.coffee, q.coffee);
       if (q.sales) row('Продажи', p.sk.sales, q.sales);
       if (q.people) row('Люди', p.sk.people, q.people);
@@ -354,16 +381,18 @@ var BK = globalThis.BK || (globalThis.BK = {});
     return `<div class="pro-thr"><div class="ptr-h">Вас помнят <small>эти люди вернутся</small></div>${list.map((t) => `<div class="ptr${t.good ? '' : ' bad'}"><span class="ptr-i" aria-hidden="true">${t.good ? '🤝' : '⚠️'}</span><span class="ptr-n">${esc(t.who)}</span><span class="ptr-w">${t.left <= 0 ? 'со дня на день' : `через ${t.left} мес.`}</span></div>`).join('')}</div>`;
   }
   function colA(p) {
-    const g = PR().goal(p), c = C();
+    const g = PR().goal(p), c = C(), pc = paceOf(p), eta = goalEta(p, g, pc);
     const sav = g.sav, credMark = (c.GOAL_CREDIT / c.GOAL * 100).toFixed(1), pct = Math.min(100, sav / c.GOAL * 100);
+    const stOk = p.stazh >= c.CREDIT_STAZH, repOk = p.rep >= c.CREDIT_REP;
     let s = `<section class="pc pro-goal"><div class="pg-h"><span class="pg-e">Цель · своя точка</span><span class="pg-ic" aria-hidden="true">🏪</span></div>
       <div class="pg-v" id="proSav">${fm(sav)}</div>
       <div class="pg-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}" aria-label="Накоплено на свою точку"><i style="width:${pct.toFixed(1)}%"></i><b class="pg-mk" style="left:${credMark}%" title="С кредитом хватит ${fm(c.GOAL_CREDIT)}"></b></div>
       <div class="pg-sc"><span>0</span><span style="left:${credMark}%">${fm(c.GOAL_CREDIT)} + кредит</span><span>${fm(c.GOAL)}</span></div>
+      ${eta ? `<div class="pg-eta" id="proEta">${eta}</div>` : ''}
       <ul class="pg-list">
         <li class="${g.job ? 'ok' : ''}"><span class="ck" aria-hidden="true">${g.job ? '✓' : ''}</span>Должность «управляющий сменой»</li>
-        <li class="${sav >= c.GOAL ? 'ok' : ''}"><span class="ck" aria-hidden="true">${sav >= c.GOAL ? '✓' : ''}</span>Накопить ${fm(c.GOAL)} — или ${fm(c.GOAL_CREDIT)} и кредит</li>
-        <li class="${g.credit ? 'ok' : ''}"><span class="ck" aria-hidden="true">${g.credit ? '✓' : ''}</span>Для кредита: стаж ${Math.min(p.stazh, c.CREDIT_STAZH)} из ${c.CREDIT_STAZH} мес., начальник доволен</li></ul>`;
+        <li class="${sav >= g.need ? 'ok' : ''}"><span class="ck" aria-hidden="true">${sav >= g.need ? '✓' : ''}</span>Накопить ${fm(c.GOAL)} — или ${fm(c.GOAL_CREDIT)} и кредит</li>
+        <li class="${g.credit ? 'ok' : ''}"><span class="ck" aria-hidden="true">${g.credit ? '✓' : ''}</span>Для кредита: стаж ${Math.min(p.stazh, c.CREDIT_STAZH)} из ${c.CREDIT_STAZH} мес.${stOk ? ' ✓' : ''}, начальник ${Math.min(Math.floor(p.rep), c.CREDIT_REP)} из ${c.CREDIT_REP}${repOk ? ' ✓' : ''}</li></ul>`;
     if (g.ok && p.status === 'run' && !p.sf.mentor && !p.cards.length) s += `<button type="button" class="btn primary block pro-big" data-pa="openOwn">Открыть свою точку</button>`;
     if (p.sf.mentor === 'intern' && p.status === 'run') s += `<p class="pro-note">Стажировка в «Хлебном дворе» — ещё ${Math.max(0, p.flags.intern - p.m)} мес.</p>`;
     s += v2Threads(p); // «вас помнят»: кто вернётся и с чем (src/data/prolog-v2.js)
@@ -428,13 +457,14 @@ var BK = globalThis.BK || (globalThis.BK = {});
   function colB(p) {
     const c = C(), H = c.HOME, F = c.FOOD, FN = c.FUN;
     const cost = PR().monthCost(p), pay = PR().payOf(p);
+    const pc = paceOf(p), pcCls = pc.net < 0 ? 'neg' : pc.net > 0 ? 'pos' : '';
     let s = `<section class="pc pro-life"><h3>Как живу <small>решения действуют каждый месяц</small></h3>
       <div class="pl-row"><span class="pl-k">🏠 Жильё</span><div class="pl-o">${Object.keys(H).map((k) => optBtn('home', k, p.home === k, H[k].name, fm(H[k].cost + H[k].transport) + '/мес', mini(H[k].hp, H[k].mood), false, k === 'parents' ? 'Дёшево, но далеко от работы (не больше 1 доп. смены) и дома бывает напряжённо' : '')).join('')}</div></div>
       <div class="pl-row"><span class="pl-k">🍲 Еда</span><div class="pl-o">${Object.keys(F).map((k) => optBtn('food', k, p.food === k, F[k].name, fm(F[k].cost) + '/мес', mini(sgn(F[k].hp, 10), F[k].mood))).join('')}</div></div>
       <div class="pl-row"><span class="pl-k">🎬 Развлечения</span><div class="pl-o">${Object.keys(FN).map((k) => optBtn('fun', k, p.fun === k, FN[k].name, FN[k].cost ? fm(FN[k].cost) + '/мес' : 'бесплатно', mini(FN[k].hp, FN[k].mood))).join('')}</div></div>
       <div class="pl-row"><span class="pl-k">💪 Доп. смены</span><div class="pl-o">${[0, 1, 2].map((n) => optBtn('extra', n, p.extra === n, n ? `${n} в неделю` : 'Нет', n ? '+' + fm(n * c.EXTRA.pay * (1 + p.job * 0.15)) : '—', n ? mini(-1, -1) : '', n > PR().maxExtra(p), n > PR().maxExtra(p) ? 'От родителей далеко ехать — только одна доп. смена' : '')).join('')}</div></div>
       <div class="pl-row"><span class="pl-k">🐷 С зарплаты в копилку</span><div class="pl-o">${c.SAVE_RATES.map((r, i) => optBtn('save', i, p.saveRate === i, r ? Math.round(r * 100) + ' %' : 'Ничего', r ? 'сразу в день зарплаты' : '—', '')).join('')}</div></div>
-      <div class="pl-sum"><span>Жизнь стоит <b>${fm(cost)}</b> в месяц</span><span>Оклад <b>${fm(pay)}</b> + чаевые${p.extra ? ' + подработки' : ''}</span></div></section>`;
+      <div class="pl-sum"><span>Жизнь стоит <b>${fm(cost)}</b> в месяц</span><span>Оклад <b>${fm(pay)}</b> + чаевые${p.extra ? ' + подработки' : ''}</span><span class="pl-net">Остаётся ≈ <b class="${pcCls}">${fmS(pc.net)}</b> в месяц</span></div></section>`;
     // учёба
     const CS = c.COURSES, ic = { coffee: '☕', sales: '📈', lead: '👥' };
     s += `<section class="pc pro-study"><h3>Учёба <small>один курс за раз</small></h3><div class="ps-g">${Object.keys(CS).map((id) => {

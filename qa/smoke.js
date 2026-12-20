@@ -1,4 +1,5 @@
 const { chromium } = require('playwright');
+const { skipFirstCup } = require('./lib');
 (async () => {
   const b = await chromium.launch();
   const out = process.argv[2] || 'qa';
@@ -11,6 +12,7 @@ const { chromium } = require('playwright');
     // обучение — в qa/tutorial.js; зерно Math.random — иначе изредка на старте нет помещения по карману
     await p.addInitScript(() => { try { localStorage.setItem('bk-ufa-tutorial', '0'); } catch (e) {} let x = 7; Math.random = () => { x = (x + 0x6D2B79F5) >>> 0; let t = x; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; });
     await p.goto('file://' + __dirname + '/../dist/local.html');
+    await skipFirstCup(p); // штатный пропуск заставки «Первая чашка», если она есть в сборке
     await p.screenshot({ path: `${out}/${vp.n}-0-start.png` });
     // Дымовой прогон базовой сети; сценарии с готовой сетью проверяются в qa/scen-ui.js.
     await p.evaluate(() => { BK.Scenario.pick = () => null; BK.CFG.STORY.ON = false; });

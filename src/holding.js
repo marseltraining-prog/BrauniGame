@@ -133,7 +133,7 @@ var BK = globalThis.BK || (globalThis.BK = {});
   }
   function choose(S, path) {
     const H = state(S); if (!H) return { ok: false, msg: 'Третий акт ещё не открыт' };
-    if (H.path && H.path !== 'none') return { ok: false, msg: 'Путь уже выбран' };
+    if (H.path) return { ok: false, msg: 'Путь уже выбран' };
     if (path === 'none') { H.path = 'none'; H.pathDay = S.day; pushLog(S, H, 'h_none', 'Третий акт', 'Без холдинга: история закончится как обычно'); return { ok: true }; }
     if (PATHS.indexOf(path) < 0) return { ok: false, msg: 'Нет такого пути' };
     if (!K().READY[path]) return { ok: false, msg: 'Этот путь пока в разработке' };
@@ -203,7 +203,9 @@ var BK = globalThis.BK || (globalThis.BK = {});
   function resolve(S, idx) {
     const H = state(S); if (!H || !H.pending) return { ok: false, msg: 'Сцены нет' };
     const sc = sceneById(H.pending.id); if (!sc) { H.pending = null; return { ok: false, msg: 'Сцены нет' }; }
-    const ch = (sc.choices || [])[idx]; if (!ch) return { ok: false, msg: 'Нет такого варианта' };
+    const choices = sc.choices || [];
+    if (!Number.isInteger(idx) || idx < 0 || idx >= choices.length) return { ok: false, msg: 'Нет такого варианта' };
+    const ch = choices[idx];
     if (!canChoose(S, ch.need)) return { ok: false, msg: 'Этот вариант пока недоступен' };
     H.seen[sc.id] = S.day; H.pending = null;
     const subT = (t) => (BK.Story && BK.Story.heroText ? BK.Story.heroText(S, t) : t);
@@ -350,7 +352,7 @@ var BK = globalThis.BK || (globalThis.BK = {});
   }
   function setGuide(S, g) {
     const P = ipoP(S); if (!P || P.stage === 'done') return { ok: false };
-    if (!KI().GUIDE[g]) return { ok: false };
+    if (typeof g !== 'string' || !Object.prototype.hasOwnProperty.call(KI().GUIDE, g)) return { ok: false };
     if (g === 'low' && P.boardWho === 'elvira') return { ok: false, msg: 'Эльвира не подпишет осторожный прогноз' };
     if (P.stage === 'public' && g !== P.guide) P.mood = cl(P.mood + KI().GUIDE_MOOD[g] - KI().GUIDE_MOOD[P.guide], KI().MOOD[0], KI().MOOD[1]);
     P.guide = g;
@@ -505,7 +507,8 @@ var BK = globalThis.BK || (globalThis.BK = {});
       const c = A.c[id], def = abDef(id); if (!def) continue;
       const menuK = A.menu === 'local' ? k.MENU_LOCAL_REV : A.menu === 'own' ? k.MENU_OWN_REV : 1;
       const demK = A.demandUntil > S.day ? A.demandK : 1;
-      const r = c.stores * k.REV_STORE * def.rev * pl(S) * c.rate * menuK * (A.gulya ? 1.08 : 1) * demK * A.priceK;
+      const ownK = c.mode === 'own' ? k.OWN_REV : 1;   // свой директор: партнёр не забирает долю — выручка выше
+      const r = c.stores * k.REV_STORE * def.rev * pl(S) * c.rate * menuK * ownK * (A.gulya ? 1.08 : 1) * demK * A.priceK;
       const cost = r * k.COST * (A.menu === 'local' ? k.MENU_LOCAL_COST : 1) + k.LICENSE * pl(S);
       const p = r - cost, ours = c.mode === 'local' ? p * (1 - k.PARTNER_SHARE) : p;
       c.rev += r; c.prof += p;
@@ -557,14 +560,17 @@ var BK = globalThis.BK || (globalThis.BK = {});
   }
   function frBuy(S, kind) {
     const F = frP(S), k = KF(); if (!F) return { ok: false, msg: 'Путь не выбран' };
-    const c = k[String(kind).toUpperCase()]; if (!c) return { ok: false, msg: 'Нет такого действия' };
+    kind = String(kind == null ? '' : kind).toLowerCase();
+    const actions = { checks: k.CHECKS, ads: k.ADS, school: k.SCHOOL };
+    const c = Object.prototype.hasOwnProperty.call(actions, kind) ? actions[kind] : null;
+    if (!c || !(c.cost > 0)) return { ok: false, msg: 'Нет такого действия' };
     const cost = Math.round(c.cost * pl(S));
+    if (!(cost > 0)) return { ok: false, msg: 'Нет такого действия' };
     if (S.cash < cost) return { ok: false, msg: `Нужно ${fm(cost)} на счёте` };
     spend(S, cost, 'hold'); F.spent += cost;
     if (kind === 'checks') { F.standards = cl(F.standards + k.CHECKS.stand, 0.3, 1.6); F.checks++; log(S, `Холдинг: проверки франчайзи — стандарты ${F.standards.toFixed(2).replace('.', ',')}.`, 'good'); }
     else if (kind === 'ads') F.brand = cl(F.brand + k.ADS.brand, 0.3, 1.6);
     else if (kind === 'school') F.standards = cl(F.standards + k.SCHOOL.stand, 0.3, 1.6);
-    else return { ok: false };
     log(S, `Холдинг: «${kind === 'ads' ? 'реклама бренда' : kind === 'school' ? 'университет для франчайзи' : 'проверки'}» — ${fm(cost)}.`, 'info');
     note(S, { phase: 'fran', what: kind });
     return { ok: true, cost };

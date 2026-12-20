@@ -2,6 +2,10 @@
 
 > **Начните с [START-HERE.md](START-HERE.md)** (22.10.2026): актуальное состояние и очередь задач. Ниже — журнал выпусков, новое сверху.
 
+## 1.1 · Первая чашка
+
+Изменения и ссылка на игру: `docs/releases/1.1.md`. Офлайн-сборка `dist/khlebnaya-karta-1.1.html` публикуется также как `docs/play/index.html`. Дополнительные проверки: `qa/first-cup.js` (884), `qa/barista-progress.js` (186), `sim/holding-regression.js` (34), `sim/cafe-check.js` (24/24), `sim/advice-check.js` (100 партий: 5 банкротств, медиана 5 точек). Полный `tools/check-release.js`: 124/125 прошли, одно диагностическое предупреждение, 0 блокирующих; отчёт `docs/releases/1.1-checks.json`. В `qa/story-branches.js` проверка сцен идёт по локальному HTTP: на `file://` Chromium после серии reload отдавал пустое хранилище.
+
 ## 1.0 (24.10.2026): финальный релиз
 
 Игра вышла из беты. Версия **1.0 «релиз»**, сборка `node build.js --min`, файл `dist/khlebnaya-karta-1.0.html`, заметки — `docs/releases/1.0.md`. Дальше — пост-релизные 1.0.x.

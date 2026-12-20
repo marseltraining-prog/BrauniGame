@@ -1,9 +1,11 @@
 const { chromium } = require('playwright');
+const { skipFirstCup } = require('./lib');
 (async () => {
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
   p.on('pageerror', (e) => console.log('PAGEERR', e.message));
   await p.route(/fonts\.(googleapis|gstatic)/, (r) => r.abort());
   await p.goto('file://' + __dirname + '/../dist/local.html');
+  await skipFirstCup(p);
   await p.click('#startForm button[type=submit]'); await p.waitForTimeout(200);
   await p.click('[data-act="rentProd"]:not([disabled])'); await p.waitForTimeout(100);
   await p.click('[data-act="rent"]:not([disabled])'); await p.waitForTimeout(100);

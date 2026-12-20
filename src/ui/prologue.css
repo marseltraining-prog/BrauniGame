@@ -19,8 +19,9 @@ html.pro-on, html.pro-on body { overflow: hidden; }
 .pro-thr .ptr-n { font-weight: 600; }
 .pro-thr .ptr-w { margin-left: auto; font-size: 12px; color: var(--ink-2); white-space: nowrap; }
 
-/* --- верхняя полоса --- */
-.pro-top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 14px; padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--line); }
+/* --- верхняя полоса ---
+   Шапка и полоса месяца идут в обычном потоке (не sticky): при прокрутке не перекрывают кнопки «Как живу» на ПК и телефоне. */
+.pro-top { display: flex; align-items: center; gap: 14px; padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--line); }
 .pro-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .pro-logo { width: 38px; height: 38px; border-radius: 11px; background: var(--crust); color: var(--on-primary); display: grid; place-items: center; font-size: 22px; flex: none; }
 .pro-bt { display: flex; flex-direction: column; min-width: 0; }
@@ -37,7 +38,7 @@ html.pro-on, html.pro-on body { overflow: hidden; }
 .pro .iconbtn svg { width: 16px; height: 16px; }
 
 /* --- полоса месяца --- */
-.pro-mbar { position: sticky; top: 59px; z-index: 4; display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: color-mix(in srgb, var(--paper) 88%, transparent); backdrop-filter: blur(6px); }
+.pro-mbar { display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: color-mix(in srgb, var(--paper) 88%, transparent); backdrop-filter: blur(6px); }
 .pro-mb { flex: 1; height: 10px; border-radius: 99px; background: var(--paper-2); border: 1px solid var(--line); overflow: hidden; }
 .pro-mb i { display: block; height: 100%; background: linear-gradient(90deg, var(--crust-2), var(--crust)); border-radius: 99px; transition: width .2s linear; }
 .pro-ml { font-family: var(--f-display); font-size: 13px; font-weight: 600; min-width: 92px; text-align: right; color: var(--ink); }
@@ -63,11 +64,15 @@ html.pro-on, html.pro-on body { overflow: hidden; }
 .pg-sc span { position: absolute; top: 0; white-space: nowrap; }
 .pg-sc span:first-child { left: 0; } .pg-sc span:last-child { right: 0; }
 .pg-sc span:nth-child(2) { transform: translateX(-50%); }
+.pg-eta { margin-top: 8px; font-size: 12.5px; line-height: 1.4; color: var(--ink-2); }
+.pg-eta b { color: var(--ink); font-weight: 700; white-space: nowrap; }
+.pg-eta small { display: block; margin-top: 2px; font-size: 12px; color: var(--ink-2); }
 .pg-list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; }
 .pg-list li { display: flex; gap: 8px; align-items: flex-start; color: var(--ink-2); }
 .pg-list li.ok { color: var(--good-t); font-weight: 500; }
 .pg-list .ck { width: 18px; height: 18px; border-radius: 6px; border: 1.5px solid var(--line-2); flex: none; display: grid; place-items: center; font-size: 12px; font-weight: 700; margin-top: 1px; }
-.pg-list li.ok .ck { background: var(--good); border-color: var(--good); color: var(--on-primary); }
+/* галочка на заливке: --good-t (а не --good) держит контраст с --on-primary ≥ 4.5 в обеих темах */
+.pg-list li.ok .ck { background: var(--good-t); border-color: var(--good-t); color: var(--on-primary); }
 .pro-goal .pro-big { margin-top: 12px; }
 .pro-money { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
 .pmy { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 10px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
@@ -88,11 +93,14 @@ html.pro-on, html.pro-on body { overflow: hidden; }
 .pro-ladder .lt { line-height: 1.15; }
 .pro-ladder li.cur { background: var(--crust-soft); color: var(--crust-t); font-weight: 600; }
 .pro-ladder li.cur .lb { background: var(--btn-primary); color: var(--on-primary); }
-.pro-ladder li.done { color: var(--good-t); } .pro-ladder li.done .lb { background: var(--good); color: var(--on-primary); }
+.pro-ladder li.done { color: var(--good-t); } .pro-ladder li.done .lb { background: var(--good-t); color: var(--on-primary); }
 .pro-next { margin-top: 8px; display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 4px 10px; font-size: 12px; color: var(--ink-2); }
 .pro-next .nk { grid-column: 1 / -1; font-weight: 600; color: var(--ink); }
-.pro-req { display: flex; flex-direction: column; gap: 3px; }
-.pro-req .rb { height: 6px; border-radius: 99px; background: var(--paper-2); overflow: hidden; }
+.pro-req { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 3px 4px; }
+.pro-req .rn { min-width: 0; }
+.pro-req .rv { font-family: var(--f-mono); font-size: 11px; color: var(--ink-2); white-space: nowrap; }
+.pro-req.ok .rv { color: var(--good-t); }
+.pro-req .rb { grid-column: 1 / -1; height: 6px; border-radius: 99px; background: var(--paper-2); overflow: hidden; }
 .pro-req .rb i { display: block; height: 100%; background: var(--river); border-radius: 99px; }
 .pro-req.ok { color: var(--good-t); } .pro-req.ok .rb i { background: var(--good); }
 .pro-shiftbtn { margin-top: 12px; }
@@ -145,6 +153,8 @@ html.pro-on, html.pro-on body { overflow: hidden; }
 .po:disabled { opacity: .5; cursor: not-allowed; border-style: dashed; }
 .pl-sum { display: flex; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; font-size: 13px; color: var(--ink-2); margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
 .pl-sum b { color: var(--ink); font-weight: 700; }
+.pl-sum .pl-net { flex: 1 1 100%; }
+.pl-sum .pl-net b.pos { color: var(--good-t); } .pl-sum .pl-net b.neg { color: var(--bad-t); }
 
 /* --- учёба --- */
 .ps-g { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -320,7 +330,7 @@ html.pro-on, html.pro-on body { overflow: hidden; }
   .pro-bt small { display: none; }
   .pro-when { order: 3; flex: 1 1 100%; margin-left: 0; }
   .pro-ctl { margin-left: auto; }
-  .pro-mbar { top: 88px; padding: 6px 12px; }
+  .pro-mbar { padding: 6px 12px; }
   .pro-in { padding: 6px 12px 32px; }
   .pc { padding: 14px 12px; border-radius: 16px; }
   .pro-money { grid-template-columns: minmax(0, 1fr); }

@@ -363,7 +363,7 @@ var BK = globalThis.BK || (globalThis.BK = {});
   function rightHtml(s) {
     const tabs = `<nav class="s1-tabs" role="tablist">${TABS.map(([k, n]) => `<button type="button" role="tab" data-s1="tab" data-v="${k}" aria-selected="${ui.tab === k}">${n}</button>`).join('')}</nav>`;
     const body = { shop: tabShop, menu: tabMenu, team: tabTeam, money: tabMoney }[ui.tab](s);
-    return `${tabs}<div class="s1-tb">${body}</div>${adviceHtml(s)}${msHtml(s)}`;
+    return `${tabs}<div class="s1-tb">${body}</div>${planHtml(s)}${adviceHtml(s)}${msHtml(s)}`;
   }
   function seg(pa, cur, opts) { return `<div class="s1-seg" role="group">${opts.map(([v, n, dis, title]) => `<button type="button" data-s1="${pa}" data-v="${v}" aria-pressed="${String(v) === String(cur)}"${dis ? ' disabled' : ''}${title ? ` title="${esc(title)}"` : ''}>${esc(n)}</button>`).join('')}</div>`; }
   function tabShop(s) {
@@ -421,8 +421,14 @@ var BK = globalThis.BK || (globalThis.BK = {});
     const lw = S1().loanWhy(s);
     return `<section class="s1-sec s1-kv"><div><span>Счёт</span><b class="${s.cash < 0 ? 'dn' : ''}">${fm(s.cash)}</b></div><div><span>Резерв</span><b>${fm(s.reserve)}</b></div><div><span>Кредит</span><b>${fm(s.loan)}</b></div><div><span>Ставка</span><b>${(E().loanRate(s) * 100).toFixed(1).replace('.', ',')} %</b></div></section>
       <section class="s1-sec"><h4>${esc0(SW('Кредит «Семь рек»'))} <small>лимит для одной кофейни ${fm(t.loanMax)}</small></h4><div class="s1-row"><button type="button" class="btn" data-s1="loan" ${lw ? `disabled title="${esc(lw)}"` : ''}>Взять ${fm(Math.min(200000, S1().loanRoom(s)) || 0)}</button><button type="button" class="btn" data-s1="repay" ${s.loan > 0 && s.cash > 0 ? '' : 'disabled'}>Погасить ${fm(Math.min(200000, s.loan))}</button></div>${lw ? `<p class="s1-hint">${esc(lw)}</p>` : ''}</section>
+      ${t.flags.kalachHelp > 0 ? `<section class="s1-sec"><p class="s1-hint">Помощь «Калачу»: ещё ${t.flags.kalachHelp} ${plural(t.flags.kalachHelp, 'платёж', 'платежа', 'платежей')} по ${fm(r1000(C().KALACH_HELP * s.macro.priceLevel))} — 1-го числа. Деньги уходят из счёта и не входят в «свои деньги».</p></section>` : ''}
       <section class="s1-sec"><h4>Прошлый месяц</h4>${pnl}${t.share ? `<p class="s1-hint">Доли партнёров (${Math.round(t.share * 100)} % прибыли кофейни за месяц) уходят 1-го числа — строка «Партнёрам» в следующем отчёте.</p>` : ''}</section>
       ${mon ? `<section class="s1-sec"><h4>По месяцам</h4><ul class="s1-mon">${mon}</ul></section>` : ''}`;
+  }
+  function planHtml(s) {
+    const L = S1().progress(s); if (!L.length) return '';
+    const miss = L.filter((x) => !x.done), cur = miss[0];
+    return `<section class="s1-ms s1-plan" aria-label="Что нужно для второй вывески"><h4>${miss.length ? 'Что нужно для второй вывески' : 'Для второй вывески всё готово'}</h4><ul>${L.map((x) => `<li class="${x.done ? 'ok' : ''}"><span class="ck" aria-hidden="true">${x.done ? '✓' : ''}</span><span><b>${esc(x.name)}</b> <small>${esc(x.now)}</small></span></li>`).join('')}</ul>${cur ? `<p class="s1-hint"><b>${esc(cur.name)}:</b> ${esc(cur.hint)}</p>` : ''}</section>`;
   }
   function adviceHtml(s) {
     const a = s.stage1.advice; if (!a || !s.stage1.flags.advisor) return '';
